@@ -11,7 +11,7 @@ Background automations burn through weekly coding-agent caps fast. Watchers wake
 Post-hoc output compressors still wake your paid agent first and risk dropping subtle pricing or date clauses, forcing full-file re-reads. `zero_token_diff_watch.py` runs **before** any LLM call using Python 3.9+ stdlib alone with zero `pip` dependencies and zero network calls:
 
 1. **Byte-identical files** -> `SHA-256` match returns `UNCHANGED` with `0` LLM calls in `<1 ms` on small sets and `~3 ms` warm for 120 files.
-2. **Binary attachment & critical clause detection** -> Hashes UTF-8 text and binary files (`.pdf`, `.xlsx`, `.docx`) recursively. Flags `ESCALATE_HIGH_AI` when prices, dates, routing numbers, outage terms, or PDF hashes change.
+2. **Binary attachment & critical clause detection** -> Hashes UTF-8 text and binary files like `.pdf`, `.xlsx`, and `.docx` recursively. Flags `ESCALATE_HIGH_AI` when prices, dates, routing numbers, outage terms, or PDF hashes change.
 3. **Routine prose edits** -> Flags `LOCAL_AI_SUMMARY` when `--has-local-ai` is passed, or `TOP_AI_DIFF` to isolate changed lines without a local LLM.
 4. **Missing or unreadable targets** -> Flags `FETCH_ERROR` instead of merging failures into `UNCHANGED`, and surfaces newly dropped untracked files.
 5. **Bot-loop circuit breaker** -> `--issue-guard` blocks self-reply ping-pong and trips a hard stop after N consecutive failures.
@@ -55,6 +55,8 @@ echo "$OUT" | grep -q '"ai_calls_needed": 0' && exit 0
 
 Get the full **Local Diff Gate** workspace on Polar for `$59` for the first 20 buyers, then `$79` one-time:
 https://buy.polar.sh/polar_cl_CVskZ0TAOUYIVD6giacVxIDBfZDTqNQUTKM8E24L3uH?utm_source=github
+
+Questions about your stack or hardware? Open an issue here or ping `@satopichihkks` on X anytime, and we'll reply as soon as we spot it.
 
 ## License
 
