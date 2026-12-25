@@ -125,7 +125,7 @@ def detect_critical_reasons(stripped_lines: list[str], patterns: list[tuple[str,
     return [label for label, pattern in patterns if pattern.search(joined)]
 
 
-def build_monitor_payload(check_result: dict[str, Any]) -> dict[str, Any]:
+def build_monitor_payload(check_result: dict[str, Any], review_dir: Path | None = None) -> dict[str, Any]:
     counts = check_result["counts"]
     now_str = time.strftime("%Y-%m-%d %H:%M")
     now_hm = time.strftime("%H:%M")
@@ -134,12 +134,20 @@ def build_monitor_payload(check_result: dict[str, Any]) -> dict[str, Any]:
     minor = counts["LOCAL_AI_SUMMARY"] + counts["TOP_AI_DIFF"]
     untracked = len(check_result.get("new_files_untracked") or [])
     ai_calls = check_result["ai_calls_needed"]
+    rdir = review_dir
+    if rdir is None:
+        ws_cand = Path(__file__).resolve().parents[2]
+        rdir = (ws_cand / "inbox_review") if (ws_cand / "tools").is_dir() else (Path.cwd() / "inbox_review")
+    inbox_backlog = sum(1 for p in rdir.glob("review_*.md") if p.is_file()) if rdir.is_dir() else 0
+    total_open = escalate + inbox_backlog
 
     alerts: list[str] = []
     if warnings > 0:
         alerts.append(f"[FETCH_ERROR] {warnings} file(s) failed to read (held separately from UNCHANGED).")
     if escalate > 0:
         alerts.append(f"[ESCALATE_HIGH_AI] {escalate} file(s) touched critical fields or binary attachments.")
+    if inbox_backlog > 0:
+        alerts.append(f"[BACKLOG] {inbox_backlog} unreviewed file(s) remain in inbox_review/ ({escalate} critical diff(s) in this run).")
     if minor > 0:
         alerts.append(f"[MINOR_DIFF] {minor} file(s) have routine text edits queued for pre-read summary.")
     if untracked > 0:
@@ -154,17 +162,24 @@ def build_monitor_payload(check_result: dict[str, Any]) -> dict[str, Any]:
         f"(UNCHANGED: {counts['UNCHANGED']}, AI calls needed: {ai_calls})"
     )
 
+    if inbox_backlog > 0:
+        l1_task = f"{total_open} pending review(s) ({escalate} new + {inbox_backlog} remaining in inbox_review/)"
+    elif escalate > 0:
+        l1_task = f"{escalate} critical diff(s) awaiting sign-off (unobserved)"
+    else:
+        l1_task = "Not observed by standalone diff script"
+
     return {
         "project_label": "Workspace Telemetry (Auto-Updated by Diff Gate)",
         "updated_at": now_str,
-        "summary": {"warnings": warnings + untracked, "stalled": 0, "open_issues": ai_calls},
+        "summary": {"warnings": warnings + untracked, "stalled": 0, "open_issues": total_open},
         "alerts": alerts,
         "roles": [
-            {"name": "Human Owner", "layer": "Layer 1", "task": "Not observed by standalone diff script", "status": None, "open_issues": escalate, "last_seen": None},
+            {"name": "Human Owner", "layer": "Layer 1", "task": l1_task, "status": None, "open_issues": total_open, "last_seen": None},
             {"name": "Primary Coding / Ops Session", "layer": "Layer 2", "task": "Not observed by standalone diff script", "status": None, "open_issues": 0, "last_seen": None},
             {"name": "Independent Review Session", "layer": "Layer 3", "task": "Not observed by standalone diff script", "status": None, "open_issues": 0, "last_seen": None},
-            {"name": "Localhost Pre-Reader (127.0.0.1)", "layer": "Layer 4", "task": "Not observed by standalone diff script", "status": None, "open_issues": minor, "last_seen": None},
-            {"name": "$0 Python Diff Gatekeeper", "layer": "Layer 5", "task": l5_task, "status": l5_status, "open_issues": ai_calls, "last_seen": now_hm},
+            {"name": "Localhost Pre-Reader (127.0.0.1)", "layer": "Layer 4", "task": f"Not observed ({minor} routine diff(s) queued)" if minor else "Not observed by standalone diff script", "status": None, "open_issues": 0, "last_seen": None},
+            {"name": "$0 Python Diff Gatekeeper", "layer": "Layer 5", "task": l5_task, "status": l5_status, "open_issues": 0, "last_seen": now_hm},
         ],
     }
 
@@ -330,7 +345,13 @@ def cmd_check(
         "note": "Text and binary/PDF files are tracked via SHA-256. Re-run --init only after human review.",
     }
     if emit_monitor_js is not None:
-        write_monitor_js(emit_monitor_js, build_monitor_payload(result))
+        mon_abs = emit_monitor_js.resolve()
+        inferred_rev = (
+            mon_abs.parents[2] / "inbox_review"
+            if len(mon_abs.parents) >= 3 and mon_abs.parent.name == "monitor" and mon_abs.parents[1].name == "tools"
+            else None
+        )
+        write_monitor_js(emit_monitor_js, build_monitor_payload(result, review_dir=inferred_rev))
         result["monitor_js_written"] = str(emit_monitor_js)
     print(json.dumps(result, indent=2))
     if fail_on_diff and (ai_calls_needed > 0 or counts["FETCH_ERROR"] > 0 or bool(new_files)):
