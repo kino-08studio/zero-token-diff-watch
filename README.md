@@ -35,12 +35,15 @@ python3 zero_token_diff_watch.py --check --target-dir sample_docs --state state.
 
 ## Minimal Shell Gate Before Calling Claude Code, Cursor, or Codex
 
-Run the check in cron, `launchd`, or CI and wake your agent only when `ai_calls_needed` is non-zero:
+Run the check in cron, `launchd`, or CI with `--fail-on-diff`. Unchanged files exit `0` immediately, while diffs, newly dropped untracked files, or read errors return exit code `1` to wake your agent:
 
 ```bash
-OUT=$(python3 zero_token_diff_watch.py --check --target-dir watched_docs --state state.json)
-echo "$OUT" | grep -q '"ai_calls_needed": 0' && exit 0
-# Otherwise pass only flagged diffs or escalated files to your coding agent
+if OUT=$(python3 zero_token_diff_watch.py --check --target-dir sample_docs --state state.json --fail-on-diff); then
+  exit 0
+fi
+# Diff, untracked file, or read error detected -> pass $OUT to your coding agent.
+# Whenever an item reports "truncated": true, inspect the full file on disk rather than only the 20-line preview.
+printf '%s\n' "$OUT"
 ```
 
 ## Free MIT Script vs. Full Local Diff Gate Workspace
